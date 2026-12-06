@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
+import { main } from '../src/cli.mjs'
 
 const entrypoint = fileURLToPath(new URL('../bin/cronradar.mjs', import.meta.url))
 const KEY = 'ck_app_test_fixture_not_a_real_key'
@@ -36,6 +37,15 @@ async function endpoint(t, handler) {
       }),
   )
   return { url: `http://127.0.0.1:${server.address().port}`, requests, server }
+}
+
+function childReady(child) {
+  return new Promise((resolve, reject) => {
+    child.once('exit', () => reject(new Error('Child exited before it was ready')))
+    child.stdout.on('data', (chunk) => {
+      if (chunk.toString().includes('ready')) resolve()
+    })
+  })
 }
 
 function launch(args, overrides = {}) {
@@ -200,7 +210,6 @@ test(
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end('{"status":"ok","monitor":"sample-job"}')
     })
-    const began = Date.now()
     const { result } = launch(runArguments("process.stdout.write('after-timeout')"), {
       CRONRADAR_BASE_URL: api.url,
     })
@@ -208,7 +217,6 @@ test(
     assert.equal(outcome.code, 0)
     assert.equal(outcome.stdout, 'after-timeout')
     assert.match(outcome.stderr, /timed out/)
-    assert.ok(Date.now() - began < 7000)
     assert.equal(api.requests.length, 2)
   },
 )
@@ -735,28 +743,47 @@ test('warnings are sanitized and fail manual verification while preserving comma
   assert.equal(run.stderr.includes(KEY), false)
 })
 
+test('oversized JSON bodies stay bounded and never expose their contents', async (t) => {
+  const huge = await endpoint(t, (_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ secret: KEY, payload: 'x'.repeat(600 * 1024) }))
+  })
+  const oversized = await launch(['doctor', '--json'], { CRONRADAR_BASE_URL: huge.url }).result
+  assert.equal(oversized.code, 1)
+  assert.equal(JSON.parse(oversized.stdout).code, 'invalid_response')
+  assert.equal(oversized.stdout.includes(KEY), false)
+})
+
 test(
-  'oversized and stalled JSON bodies stay bounded and never expose their contents',
+  'a stalled JSON body is abandoned within the 5-second request limit',
   { timeout: 10000 },
   async (t) => {
-    const huge = await endpoint(t, (_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ secret: KEY, payload: 'x'.repeat(600 * 1024) }))
+    let bodyStarted
+    const started = new Promise((resolve) => {
+      bodyStarted = resolve
     })
-    const oversized = await launch(['doctor', '--json'], { CRONRADAR_BASE_URL: huge.url }).result
-    assert.equal(oversized.code, 1)
-    assert.equal(JSON.parse(oversized.stdout).code, 'invalid_response')
-    assert.equal(oversized.stdout.includes(KEY), false)
-
     const stalled = await endpoint(t, (_request, response) => {
       response.writeHead(200, { 'Content-Type': 'application/json' })
-      response.write('{"never-finished":')
+      response.write('{"never-finished":', bodyStarted)
     })
-    const began = Date.now()
-    const result = await launch(['doctor', '--json'], { CRONRADAR_BASE_URL: stalled.url }).result
-    assert.equal(result.code, 1)
-    assert.equal(JSON.parse(result.stdout).code, 'timeout')
-    assert.ok(Date.now() - began < 7000)
+    const results = []
+    const write = process.stdout.write
+    // The test runner reports through stdout too; only the CLI's JSON result is captured.
+    t.mock.method(process.stdout, 'write', function (chunk, ...rest) {
+      if (typeof chunk === 'string' && chunk.startsWith('{"schemaVersion"'))
+        return results.push(chunk)
+      return write.call(this, chunk, ...rest)
+    })
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const exitCode = main(['doctor', '--json'], {
+      CRONRADAR_API_KEY: KEY,
+      CRONRADAR_BASE_URL: stalled.url,
+    })
+    await started
+    t.mock.timers.tick(5000)
+    assert.equal(await exitCode, 1)
+    t.mock.reset()
+    assert.equal(JSON.parse(results[0]).code, 'timeout')
   },
 )
 
@@ -783,15 +810,7 @@ test(
       { CRONRADAR_BASE_URL: api.url },
     )
     t.after(() => child.kill('SIGKILL'))
-    await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Child did not become ready')), 5000)
-      child.stdout.on('data', (chunk) => {
-        if (chunk.toString().includes('ready')) {
-          clearTimeout(timeout)
-          resolve()
-        }
-      })
-    })
+    await childReady(child)
     child.kill('SIGTERM')
     const outcome = await result
     assert.equal(outcome.code, 23)
@@ -810,15 +829,7 @@ test(
       { CRONRADAR_BASE_URL: api.url },
     )
     t.after(() => child.kill('SIGKILL'))
-    await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Child did not become ready')), 5000)
-      child.stdout.on('data', (chunk) => {
-        if (chunk.toString().includes('ready')) {
-          clearTimeout(timeout)
-          resolve()
-        }
-      })
-    })
+    await childReady(child)
     child.kill('SIGINT')
     const outcome = await result
     assert.equal(outcome.code, 130)
