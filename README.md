@@ -4,10 +4,10 @@ Monitor a scheduled command, import a user crontab, and check what ran from the 
 
 ## Install
 
-Install the 0.2.1 release with npm and Node.js 20 or later. The npm registry currently serves 0.1.0 with `run`, `ping` and `doctor`. Use the release package for browser login, local discovery and workspace commands.
+With Node.js 20 or later, install or update the CLI from [npm](https://www.npmjs.com/package/@cronradar/cli). Version 0.2.1 includes browser login, local discovery and workspace commands.
 
 ```sh
-npm install --global https://github.com/notinferred/cronradar-cli/releases/download/v0.2.1/cronradar-cli-0.2.1.tgz
+npm install --global @cronradar/cli
 cronradar --version
 ```
 
@@ -169,7 +169,7 @@ systemctl list-timers daily-backup.timer
 
 ## Kubernetes CronJob
 
-Install the CLI into the job's image and make it the container's command. The image needs Node.js 20 or later; build it from the package created by `npm pack` above:
+Install the CLI into the job's image and make it the container's command. Run `npm pack @cronradar/cli@0.2.1` in the Docker build context to download the archive for an offline install. The image needs Node.js 20 or later.
 
 ```dockerfile
 FROM node:20-slim
