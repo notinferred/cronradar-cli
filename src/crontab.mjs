@@ -1,7 +1,7 @@
 import { isSea } from 'node:sea'
 import { createHash, randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync, mkdirSync, lstatSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, lstatSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,6 +17,24 @@ const printableName = (value) =>
   safeName.test(value) && !/(?:ck_app_|cr_agent_|github_pat_|^sk_)/i.test(value)
 const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'"
 const fingerprint = (value) => createHash('sha256').update(value).digest('hex').slice(0, 10)
+
+// Node resolves symlinks before setting execPath. Homebrew removes old
+// Cellar versions during upgrades, but keeps the opt link on the active one.
+function stableExecutable(executable) {
+  const match = /^(\/.*)\/Cellar\/(cronradar|node(?:@\d+)?)\/[^/]+\/bin\/(cronradar|node)$/.exec(
+    executable,
+  )
+  if (!match) return executable
+  const [, prefix, formula, name] = match
+  if (formula.split('@')[0] !== name) return executable
+  const candidate = join(prefix, 'opt', formula, 'bin', name)
+  try {
+    if (realpathSync(candidate) === executable) return candidate
+  } catch {
+    // An unlinked installation must keep the exact path the user chose.
+  }
+  return executable
+}
 
 function wrap(command, key, schedule, node, bin) {
   // Keep the original shell command as a single argument. If the executable
@@ -67,6 +85,7 @@ export function planCrontab(
     throw usage('Choose a short alphanumeric --namespace.')
   if ([node, bin].some((value) => special.test(value)))
     throw new Problem('The CLI location cannot be represented in a crontab.', 'invalid_path')
+  const executable = stableExecutable(node)
   const rows = []
   const counts = new Map()
   const lines = source.split('\n')
@@ -133,7 +152,7 @@ export function planCrontab(
       const name = stem + '-' + fingerprint(command) + (duplicates > 1 ? '-' + duplicates : '')
       const key = previous?.key ?? (namespace ? namespace + '-' : '') + (custom || name)
       if (!printableName(key)) return skip('invalid key comment')
-      const next = prefix + wrap(command, key, schedule, node, bin)
+      const next = prefix + wrap(command, key, schedule, executable, bin)
       if (Buffer.byteLength(next) > 990) return skip('line would exceed cron limits')
       rows.push({
         line: number,
