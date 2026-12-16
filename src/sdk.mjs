@@ -2,7 +2,7 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { usage } from './local.mjs'
 
-// Suggest published packages or an explicitly pinned public revision. Detection
+// Suggest install commands for published packages. Detection
 // only reads local manifests and never executes project or package scripts.
 const stacks = {
   hangfire: ['Hangfire', 'dotnet add package CronRadar.Hangfire', true],
@@ -18,13 +18,18 @@ const stacks = {
     'npm install cronradar-node-discovery cronradar',
     true,
   ],
-  sidekiq: [
-    'Sidekiq',
-    'bundle add cronradar-sidekiq --git=https://github.com/notinferred/cronradar-sidekiq.git --ref=03c305b359c74ba72d97e65beef31e730f54dbcf',
+  sidekiq: ['Sidekiq', 'bundle add cronradar-sidekiq', true],
+  kubernetes: [
+    'Kubernetes CronJobs',
+    String.raw`helm upgrade --install cronradar-kubernetes https://github.com/notinferred/cronradar-kubernetes/releases/download/v0.1.1/cronradar-kubernetes-0.1.1.tgz \
+  --namespace cronradar --wait`,
     true,
   ],
-  kubernetes: ['Kubernetes CronJobs', null, true],
 }
+
+const clusterSetup = String.raw`kubectl create namespace cronradar --dry-run=client -o yaml | kubectl apply -f -
+test -n "$CRONRADAR_API_KEY" && printf '%s' "$CRONRADAR_API_KEY" | \
+  kubectl create secret generic cronradar-api-key --namespace cronradar --from-file=api-key=/dev/stdin`
 
 function detected(cwd) {
   const selected = new Set()
@@ -107,7 +112,8 @@ export function sdkChoices(input, cwd = process.cwd()) {
       id,
       name,
       install,
-      mode: discovery ? 'discovery' : install ? 'wrap jobs' : 'HTTP check-ins',
+      mode: discovery ? 'discovery' : 'wrap jobs',
+      ...(id === 'kubernetes' && { prepare: clusterSetup }),
       docs: 'https://docs.cronradar.com/integrations/' + id,
     }))
   return { detected: !input && matches.size > 0, items }

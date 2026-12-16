@@ -5,6 +5,11 @@ All notable changes to the CronRadar CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-16
+
+- `cronradar sdk sidekiq` now prints the RubyGems install command and setup instructions for Rails and plain Ruby.
+- `cronradar sdk kubernetes` prints the namespace, Secret and Helm commands for the public controller. It never applies changes to a cluster.
+
 ## [0.2.1] - 2026-12-16
 
 - Detect BullMQ and node-cron dependencies, show the published Laravel setup, link the Kubernetes guide and pin the tested Sidekiq source. Print each install command on its own line.

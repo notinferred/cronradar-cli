@@ -4,7 +4,7 @@ Monitor a scheduled command, import a user crontab, and check what ran from the 
 
 ## Install
 
-With Node.js 20 or later, install or update the CLI from [npm](https://www.npmjs.com/package/@cronradar/cli). Version 0.2.1 includes browser login, local discovery and workspace commands.
+With Node.js 20 or later, install or update the CLI from [npm](https://www.npmjs.com/package/@cronradar/cli). Version 0.2.2 includes browser login, local discovery and workspace commands.
 
 ```sh
 npm install --global @cronradar/cli
@@ -169,12 +169,14 @@ systemctl list-timers daily-backup.timer
 
 ## Kubernetes CronJob
 
-Install the CLI into the job's image and make it the container's command. Run `npm pack @cronradar/cli@0.2.1` in the Docker build context to download the archive for an offline install. The image needs Node.js 20 or later.
+For automatic discovery across the cluster, run `cronradar sdk kubernetes` to print the Secret and Helm commands. The controller monitors CronJobs without changing their containers. Use the wrapper below for individual commands when you are not running the controller.
+
+Install the CLI in the job image and make it the container command. Run `npm pack @cronradar/cli@0.2.2` in the Docker build context to download the archive for an offline install. The image needs Node.js 20 or later.
 
 ```dockerfile
 FROM node:20-slim
-COPY cronradar-cli-0.2.1.tgz /tmp/
-RUN npm install --global /tmp/cronradar-cli-0.2.1.tgz --offline --ignore-scripts --no-audit --no-fund && rm /tmp/cronradar-cli-0.2.1.tgz
+COPY cronradar-cli-0.2.2.tgz /tmp/
+RUN npm install --global /tmp/cronradar-cli-0.2.2.tgz --offline --ignore-scripts --no-audit --no-fund && rm /tmp/cronradar-cli-0.2.2.tgz
 COPY report.js /app/report.js
 ```
 

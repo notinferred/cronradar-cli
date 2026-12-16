@@ -288,12 +288,19 @@ async function dispatch(options) {
     return sessionCommand(options)
   if (['list', 'sync', 'unsync'].includes(name)) return cronCommand(options)
   if (['dashboard', 'connect'].includes(name)) return openSetup(options)
-  if (name === 'sdk')
+  if (name === 'sdk') {
+    const choices = sdkChoices(args[0], cwd)
+    const stack = choices.items.length === 1 ? choices.items[0].id : null
     return {
-      ...sdkChoices(args[0], cwd),
+      ...choices,
       message:
-        'Set CRONRADAR_API_KEY in your application environment. Run one scheduled job, then use cronradar doctor --job KEY to check it.',
+        stack === 'kubernetes'
+          ? "Check the first sync.\nkubectl logs --namespace cronradar deployment/cronradar-kubernetes | grep 'registry synced'"
+          : stack === 'sidekiq'
+            ? 'Set CRONRADAR_API_KEY for Sidekiq. Rails registers the gem automatically. In plain Ruby, call CronRadar::Sidekiq.setup. Restart Sidekiq and check the next scheduled run.'
+            : 'Set CRONRADAR_API_KEY in your application environment. Run one scheduled job, then use cronradar doctor --job KEY to check it.',
     }
+  }
   return remoteCommand(options)
 }
 
@@ -302,10 +309,15 @@ function render(result, command) {
   if (command === 'sdk') {
     for (const sdk of result.items) {
       lines.push(sdk.name + ' · ' + sdk.mode)
-      lines.push(
-        sdk.install || 'Follow the guide to prepare a controller image and cluster Secret.',
-      )
-      lines.push(sdk.docs, '')
+      if (sdk.prepare) {
+        lines.push(
+          'Check your kubectl context and set CRONRADAR_API_KEY for this cluster.',
+          'Skip Secret creation if cronradar-api-key already exists.',
+          sdk.prepare,
+          '',
+        )
+      }
+      lines.push(sdk.install, sdk.docs, '')
     }
     lines.push(result.message)
     return lines.join('\n')
