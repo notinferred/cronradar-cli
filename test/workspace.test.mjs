@@ -21,7 +21,7 @@ const jobs = [
     isPaused: false,
   },
 ]
-function fixture() {
+function fixture(applicationId) {
   const calls = []
   const client = {
     list: async (name, args) => {
@@ -48,7 +48,7 @@ function fixture() {
       return { ...jobs[0], isPaused: name === 'pause_job', ...args.request }
     },
   }
-  const store = { account: { read: () => ({ clientId: 'signed-in' }) } }
+  const store = { account: { read: () => ({ clientId: 'signed-in', applicationId }) } }
   async function invoke(...args) {
     let result
     const exit = await handle(
@@ -159,7 +159,7 @@ test('invalid flags, credentials, unsafe names and contradictory sync requests f
     assert.throws(() => parseCommand(args), { code: 'invalid_usage' })
 })
 
-test('SDK detection prefers scheduler packages, never executes code or invents a Sidekiq install', (t) => {
+test('SDK detection prefers scheduler packages, never executes code and pins the public Sidekiq source', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'cronradar-sdk-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'pyproject.toml'), '[project]\ndependencies = ["celery"]\n')
@@ -173,7 +173,63 @@ test('SDK detection prefers scheduler packages, never executes code or invents a
     result.items.map((item) => item.id),
     ['hangfire', 'celery', 'laravel', 'node'],
   )
-  assert.equal(sdkChoices('sidekiq', dir).items[0].install, null)
+  assert.match(
+    sdkChoices('sidekiq', dir).items[0].install,
+    /bundle add cronradar-sidekiq .*--ref=[0-9a-f]{40}$/,
+  )
   assert.equal(sdkChoices('Node.js', dir).items[0].id, 'node')
   assert.throws(() => sdkChoices('toString', dir), { code: 'invalid_usage' })
+})
+
+test('saved applications scope both destination listing and browser setup, with explicit overrides', async () => {
+  const { invoke, calls } = fixture('one')
+  assert.equal((await invoke('integrations')).exit, 0)
+  const connect = await invoke('connect', 'slack')
+  assert.equal(connect.exit, 0)
+  assert.equal(new URL(connect.url).searchParams.has('applicationId'), false)
+  assert.equal((await invoke('integrations', '--app', 'two')).exit, 0)
+  assert.deepEqual(
+    calls.map((call) => call.args.applicationId),
+    ['one', 'one', 'two'],
+  )
+})
+
+test('Node scheduler detection reads actual dependencies and shows one copyable command', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cronradar-node-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const scheduler of ['node-cron', 'bullmq']) {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { [scheduler]: '*' } }))
+    const { items } = sdkChoices(undefined, dir)
+    assert.deepEqual(items, sdkChoices(scheduler, dir).items)
+    assert.equal(items[0].mode, 'discovery')
+    assert.equal(items[0].id, 'node-discovery')
+    assert.equal(items[0].install, 'npm install cronradar-node-discovery cronradar')
+  }
+  writeFileSync(
+    join(dir, 'package.json'),
+    '{"scripts":{"test":"bullmq"},"description":"node-cron"}',
+  )
+  assert.equal(sdkChoices(undefined, dir).items[0].id, 'node')
+  assert.equal(
+    sdkChoices('k8s', dir).items[0].docs,
+    'https://docs.cronradar.com/integrations/kubernetes',
+  )
+  let text
+  assert.equal(
+    await handle(
+      ['sdk', 'bullmq'],
+      {},
+      {
+        cwd: dir,
+        output: (line) => {
+          text = line
+        },
+      },
+    ),
+    0,
+  )
+  assert.match(
+    text,
+    /\nnpm install cronradar-node-discovery cronradar\nhttps:\/\/docs.cronradar.com\/integrations\/node-discovery\n/,
+  )
 })

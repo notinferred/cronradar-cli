@@ -4,16 +4,18 @@ Monitor a scheduled command, import a user crontab, and check what ran from the 
 
 ## Install
 
-Install the 0.2.0 release with npm and Node.js 20 or later. The npm registry currently serves 0.1.0 with `run`, `ping` and `doctor`. Use the release package for browser login, local discovery and workspace commands.
+Install the 0.2.1 release with npm and Node.js 20 or later. The npm registry currently serves 0.1.0 with `run`, `ping` and `doctor`. Use the release package for browser login, local discovery and workspace commands.
 
 ```sh
-npm install --global https://github.com/notinferred/cronradar-cli/releases/download/v0.2.0/cronradar-cli-0.2.0.tgz
+npm install --global https://github.com/notinferred/cronradar-cli/releases/download/v0.2.1/cronradar-cli-0.2.1.tgz
 cronradar --version
 ```
 
 For a machine without Node.js, download the [standalone release](https://github.com/notinferred/cronradar-cli/releases/latest) for your OS and architecture, check its SHA-256 digest against `SHA256SUMS` and put the extracted `cronradar` or `cronradar.exe` on your PATH. Move it to its permanent location before wrapping cron commands.
 
-## Connect a machine
+## Setup
+
+Run these commands once on the machine that will report jobs.
 
 ```sh
 cronradar init
@@ -75,9 +77,11 @@ cronradar connect pagerduty
 cronradar dashboard
 ```
 
-Changing a remote schedule updates expectations only. A pause stops monitoring. Your scheduler still executes the job. Use `--until` with a future ISO timestamp to resume automatically. `connect` opens provider setup in the browser. Select and authorize a destination there, then send a test. Use `cronradar connect --help` to list providers. Workspace-managed destinations are shared. In application-managed workspaces add `--app ID`.
+Changing a remote schedule updates expectations only. A pause stops monitoring. Your scheduler still executes the job. Use `--until` with a future ISO timestamp to resume automatically. `connect` opens provider setup in the browser. Select and authorize a destination there, then send a test. Use `cronradar connect --help` to list providers.
 
-Run `cronradar sdk` in a project directory to see relevant install commands and links. It reads package manifests in that directory, does not execute code or change files, and distinguishes automatic discovery from manual job wrappers. You can also select a stack explicitly, for example `cronradar sdk celery`.
+Connect a destination once for your workspace. To add a second Slack channel or PagerDuty service, open the same provider, add a destination and give it a name. Choose destinations in the application or job settings. If your workspace manages connections per application, `connect` and `integrations` use the application selected in `init`. Pass `--app ID` to select another.
+
+Run `cronradar sdk` in a project directory to see relevant install commands and links. It reads package manifests in that directory, does not execute code or change files, and distinguishes automatic discovery from manual job wrappers. You can also select a stack explicitly, for example `cronradar sdk celery`, `cronradar sdk bullmq`, `cronradar sdk sidekiq` or `cronradar sdk kubernetes`.
 
 Use `cronradar help COMMAND` for command-specific options. The `--json` flag produces a single result for scripting, except when wrapping a command whose stdout belongs to the job.
 
@@ -169,8 +173,8 @@ Install the CLI into the job's image and make it the container's command. The im
 
 ```dockerfile
 FROM node:20-slim
-COPY cronradar-cli-0.2.0.tgz /tmp/
-RUN npm install --global /tmp/cronradar-cli-0.2.0.tgz --offline --ignore-scripts --no-audit --no-fund && rm /tmp/cronradar-cli-0.2.0.tgz
+COPY cronradar-cli-0.2.1.tgz /tmp/
+RUN npm install --global /tmp/cronradar-cli-0.2.1.tgz --offline --ignore-scripts --no-audit --no-fund && rm /tmp/cronradar-cli-0.2.1.tgz
 COPY report.js /app/report.js
 ```
 

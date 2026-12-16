@@ -2,18 +2,28 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { usage } from './local.mjs'
 
-// Only published packages get an install instruction. The CLI never runs
-// package managers or project code when deciding what to recommend.
+// Suggest published packages or an explicitly pinned public revision. Detection
+// only reads local manifests and never executes project or package scripts.
 const stacks = {
   hangfire: ['Hangfire', 'dotnet add package CronRadar.Hangfire', true],
   quartz: ['Quartz.NET', 'dotnet add package CronRadar.Quartz', true],
   celery: ['Celery beat', 'python -m pip install cronradar-celery', true],
-  laravel: ['Laravel scheduler', 'composer require "cronradar/laravel:^0.1.1"', true],
+  laravel: ['Laravel scheduler', 'composer require "cronradar/laravel:^0.1.4"', true],
   dotnet: ['.NET', 'dotnet add package CronRadar'],
   node: ['Node.js', 'npm install cronradar'],
   python: ['Python', 'python -m pip install cronradar'],
   php: ['PHP', 'composer require cronradar/php'],
-  sidekiq: ['Sidekiq', null],
+  'node-discovery': [
+    'BullMQ and node-cron',
+    'npm install cronradar-node-discovery cronradar',
+    true,
+  ],
+  sidekiq: [
+    'Sidekiq',
+    'bundle add cronradar-sidekiq --git=https://github.com/notinferred/cronradar-sidekiq.git --ref=03c305b359c74ba72d97e65beef31e730f54dbcf',
+    true,
+  ],
+  kubernetes: ['Kubernetes CronJobs', null, true],
 }
 
 function detected(cwd) {
@@ -35,11 +45,24 @@ function detected(cwd) {
       const path = join(cwd, name)
       const stat = lstatSync(path)
       if (!stat.isFile() || stat.size > 524288) continue
+      const text = readFileSync(path, 'utf8')
       if (name === 'package.json') {
-        selected.add('node')
+        const pkg = JSON.parse(text)
+        const scheduler = [
+          pkg.dependencies,
+          pkg.devDependencies,
+          pkg.optionalDependencies,
+          pkg.peerDependencies,
+        ].some(
+          (deps) =>
+            deps &&
+            ['node-cron', 'bullmq', 'cronradar-node-discovery'].some((pkg) =>
+              Object.hasOwn(deps, pkg),
+            ),
+        )
+        selected.add(scheduler ? 'node-discovery' : 'node')
         continue
       }
-      const text = readFileSync(path, 'utf8')
       if (name === 'composer.json')
         selected.add(/"laravel\/framework"/i.test(text) ? 'laravel' : 'php')
       else if (name === 'Gemfile') {
@@ -68,6 +91,11 @@ export function sdkChoices(input, cwd = process.cwd()) {
     ['javascript', 'node'],
     ['typescript', 'node'],
     ['py', 'python'],
+    ['nodediscovery', 'node-discovery'],
+    ['nodecron', 'node-discovery'],
+    ['bullmq', 'node-discovery'],
+    ['k8s', 'kubernetes'],
+    ['ruby', 'sidekiq'],
   ])
   const slug = choices.get(normalized) ?? normalized
   if (input && !Object.hasOwn(stacks, slug))
