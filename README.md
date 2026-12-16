@@ -4,10 +4,10 @@ Monitor a scheduled command, import a user crontab, and check what ran from the 
 
 ## Install
 
-Use npm with Node.js 20 or later. Version 0.2 adds browser login, local discovery and workspace commands.
+Install the 0.2.0 release with npm and Node.js 20 or later. The npm registry currently serves 0.1.0 with `run`, `ping` and `doctor`. Use the release package for browser login, local discovery and workspace commands.
 
 ```sh
-npm install --global @cronradar/cli
+npm install --global https://github.com/notinferred/cronradar-cli/releases/download/v0.2.0/cronradar-cli-0.2.0.tgz
 cronradar --version
 ```
 
