@@ -159,7 +159,7 @@ test('invalid flags, credentials, unsafe names and contradictory sync requests f
     assert.throws(() => parseCommand(args), { code: 'invalid_usage' })
 })
 
-test('SDK detection prefers scheduler packages, never executes code and pins the public Sidekiq source', (t) => {
+test('SDK detection prefers scheduler packages without executing project code', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'cronradar-sdk-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(join(dir, 'pyproject.toml'), '[project]\ndependencies = ["celery"]\n')
@@ -173,9 +173,12 @@ test('SDK detection prefers scheduler packages, never executes code and pins the
     result.items.map((item) => item.id),
     ['hangfire', 'celery', 'laravel', 'node'],
   )
-  assert.match(
-    sdkChoices('sidekiq', dir).items[0].install,
-    /bundle add cronradar-sidekiq .*--ref=[0-9a-f]{40}$/,
+  writeFileSync(join(dir, 'Gemfile'), 'gem "sidekiq-cron"')
+  const ruby = sdkChoices('sidekiq', dir).items[0]
+  assert.equal(ruby.install, 'bundle add cronradar-sidekiq')
+  assert.deepEqual(
+    sdkChoices(undefined, dir).items.find((item) => item.id === 'sidekiq'),
+    ruby,
   )
   assert.equal(sdkChoices('Node.js', dir).items[0].id, 'node')
   assert.throws(() => sdkChoices('toString', dir), { code: 'invalid_usage' })
@@ -232,4 +235,32 @@ test('Node scheduler detection reads actual dependencies and shows one copyable 
     text,
     /\nnpm install cronradar-node-discovery cronradar\nhttps:\/\/docs.cronradar.com\/integrations\/node-discovery\n/,
   )
+})
+
+test('Kubernetes setup prints Secret and Helm commands without a build or credentials', async () => {
+  const {
+    items: [guide],
+  } = sdkChoices('k8s')
+  assert.match(guide.prepare, /kubectl create secret generic cronradar-api-key/)
+  assert.match(guide.prepare, /--from-file=api-key=\/dev\/stdin/)
+  assert.match(
+    guide.install,
+    /^helm upgrade --install cronradar-kubernetes https:\/\/github\.com\//,
+  )
+  assert.doesNotMatch(guide.install, /image\.repository|docker |CRONRADAR_API_KEY/)
+  let text
+  const exit = await handle(
+    ['sdk', 'kubernetes'],
+    { CRONRADAR_API_KEY: 'ck_app_local_fixture' },
+    {
+      output: (line) => {
+        text = line
+      },
+    },
+  )
+  assert.equal(exit, 0)
+  assert.ok(text.includes(guide.prepare) && text.includes(guide.install))
+  assert.ok(text.indexOf(guide.prepare) < text.indexOf(guide.install))
+  assert.doesNotMatch(text, /ck_app_local_fixture/)
+  assert.match(text, /kubectl logs .*registry synced/)
 })

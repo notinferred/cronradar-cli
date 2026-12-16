@@ -1,6 +1,6 @@
 {
   "name": "@cronradar/cli",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Monitor scheduled commands without changing their output or exit status.",
   "keywords": [
     "cron",
