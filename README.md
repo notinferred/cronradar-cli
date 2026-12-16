@@ -4,16 +4,40 @@ Monitor a scheduled command, import a user crontab, and check what ran from the 
 
 ## Install
 
-With Node.js 20 or later, install or update the CLI from [npm](https://www.npmjs.com/package/@cronradar/cli). Version 0.2.3 includes browser login, local discovery and workspace commands.
+Choose one installer. The same `cronradar init` command works for all three.
+
+### npm
+
+Use [npm](https://www.npmjs.com/package/@cronradar/cli) with Node.js 20 or later. Run the same command to update.
 
 ```sh
 npm install --global @cronradar/cli
+```
+
+### Homebrew
+
+On macOS or Linux, add the official CLI repository and install the build for your processor. You do not need a separate Node.js installation.
+
+```sh
+brew tap notinferred/cronradar https://github.com/notinferred/cronradar-cli &&
+  brew install notinferred/cronradar/cronradar
+```
+
+Use `brew upgrade notinferred/cronradar/cronradar` to update. New cron entries use Homebrew’s stable `opt` path when it points to the running executable. To refresh older entries, review `cronradar list` and run `cronradar sync --install`. The CLI backs up your crontab before changing it.
+
+### Standalone downloads
+
+Choose a [standalone release](https://github.com/notinferred/cronradar-cli/releases/latest) for your OS and processor. Verify the archive against `SHA256SUMS`. Extract `cronradar` or `cronradar.exe` and put it in a permanent location on your PATH before wrapping jobs.
+
+The Linux builds use glibc. If a minimal Ubuntu image reports a missing `libatomic.so.1`, install the `libatomic1` package. On Alpine, use the npm installation with a compatible Node.js runtime.
+
+### Verify the installation
+
+```sh
 cronradar --version
 ```
 
-For a machine without Node.js, download the [standalone release](https://github.com/notinferred/cronradar-cli/releases/latest) for your OS and architecture, check its SHA-256 digest against `SHA256SUMS` and put the extracted `cronradar` or `cronradar.exe` on your PATH. Move it to its permanent location before wrapping cron commands.
-
-If Homebrew manages Node.js or the standalone executable, new cron entries use its stable `opt` path when that points to the running version. To refresh existing wrappers, review `cronradar list` and run `cronradar sync --install` after upgrading the CLI. This preserves job names and creates a private backup before changing the crontab.
+Version 0.2.3 includes browser sign-in, schedule discovery and workspace commands.
 
 ## Setup
 
