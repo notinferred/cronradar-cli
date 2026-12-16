@@ -49,7 +49,7 @@ const descriptions = {
   dashboard: ['[--app NAME_OR_ID] [--no-browser]', 'Open CronRadar in your browser.'],
   sdk: [
     '[STACK]',
-    'Show setup commands and guides for the current directory or a specific stack. Choose hangfire, quartz, celery, laravel, node, dotnet, python, php or sidekiq. No files are changed.',
+    'Show setup commands and guides for the current directory or a specific stack. Choose hangfire, quartz, celery, laravel, node, bullmq, node-cron, dotnet, python, php, kubernetes or sidekiq. No files are changed.',
   ],
   list: [
     '[--file PATH] [--namespace NAME]',

@@ -50,7 +50,10 @@ async function application({ client, flags, store }, fallback) {
 async function openSetup(options) {
   const { name, flags, args, client, store, open } = options
   const provider = name === 'connect' ? getProvider(args[0]) : null
-  const app = flags.app ? await application(options) : null
+  const app =
+    flags.app || (name === 'connect' && store.account.read()?.applicationId)
+      ? await application(options)
+      : null
   const target = new URL(
     name === 'connect'
       ? '/integrations'
@@ -169,7 +172,7 @@ async function cronCommand(options) {
 }
 
 async function remoteCommand(options) {
-  const { client, name, args, flags, create } = options
+  const { client, name, args, flags, create, store } = options
   if (name === 'apps') {
     if (create) {
       const request = {
@@ -188,7 +191,7 @@ async function remoteCommand(options) {
     }
   }
   if (name === 'integrations') {
-    const app = flags.app ? await application(options) : null
+    const app = flags.app || store.account.read()?.applicationId ? await application(options) : null
     const integrations = await client.call(
       'list_integrations',
       app ? { applicationId: app.id } : {},
@@ -196,13 +199,19 @@ async function remoteCommand(options) {
     const items = integrations.items.map((item) => ({
       id: clean(item.id),
       ...(item.label && { label: clean(item.label) }),
+      ...(item.provider && item.label && { provider: clean(item.provider) }),
       configured: item.configured,
       enabled: item.enabled,
     }))
     return {
       scope: integrations.scope,
       items,
-      message: 'Use cronradar connect PROVIDER to set up a destination.',
+      message:
+        integrations.scope === 'application'
+          ? 'Run cronradar connect PROVIDER --app ' +
+            clean(app?.id ?? 'ID') +
+            ' to add a destination for this application.'
+          : 'Run cronradar connect PROVIDER to add a destination for this workspace.',
     }
   }
   const app = await application(options)
@@ -288,8 +297,19 @@ async function dispatch(options) {
   return remoteCommand(options)
 }
 
-function render(result) {
+function render(result, command) {
   const lines = []
+  if (command === 'sdk') {
+    for (const sdk of result.items) {
+      lines.push(sdk.name + ' · ' + sdk.mode)
+      lines.push(
+        sdk.install || 'Follow the guide to prepare a controller image and cluster Secret.',
+      )
+      lines.push(sdk.docs, '')
+    }
+    lines.push(result.message)
+    return lines.join('\n')
+  }
   if (result.items?.length) {
     const columns = [...new Set(result.items.flatMap((row) => Object.keys(row)))].filter((key) =>
       result.items.some((row) => row[key] != null),
@@ -343,7 +363,7 @@ export async function handle(argv, env = process.env, settings = {}) {
     output(
       parsed.flags.json
         ? JSON.stringify({ schemaVersion: 1, command, ok: true, ...result })
-        : render(result),
+        : render(result, command),
     )
     return 0
   } catch (error) {
