@@ -4,7 +4,7 @@ Monitor a scheduled command, import a user crontab, and check what ran from the 
 
 ## Install
 
-With Node.js 20 or later, install or update the CLI from [npm](https://www.npmjs.com/package/@cronradar/cli). Version 0.2.2 includes browser login, local discovery and workspace commands.
+With Node.js 20 or later, install or update the CLI from [npm](https://www.npmjs.com/package/@cronradar/cli). Version 0.2.3 includes browser login, local discovery and workspace commands.
 
 ```sh
 npm install --global @cronradar/cli
@@ -12,6 +12,8 @@ cronradar --version
 ```
 
 For a machine without Node.js, download the [standalone release](https://github.com/notinferred/cronradar-cli/releases/latest) for your OS and architecture, check its SHA-256 digest against `SHA256SUMS` and put the extracted `cronradar` or `cronradar.exe` on your PATH. Move it to its permanent location before wrapping cron commands.
+
+If Homebrew manages Node.js or the standalone executable, new cron entries use its stable `opt` path when that points to the running version. To refresh existing wrappers, review `cronradar list` and run `cronradar sync --install` after upgrading the CLI. This preserves job names and creates a private backup before changing the crontab.
 
 ## Setup
 
@@ -171,12 +173,12 @@ systemctl list-timers daily-backup.timer
 
 For automatic discovery across the cluster, run `cronradar sdk kubernetes` to print the Secret and Helm commands. The controller monitors CronJobs without changing their containers. Use the wrapper below for individual commands when you are not running the controller.
 
-Install the CLI in the job image and make it the container command. Run `npm pack @cronradar/cli@0.2.2` in the Docker build context to download the archive for an offline install. The image needs Node.js 20 or later.
+Install the CLI in the job image and make it the container command. Run `npm pack @cronradar/cli@0.2.3` in the Docker build context to download the archive for an offline install. The image needs Node.js 20 or later.
 
 ```dockerfile
 FROM node:20-slim
-COPY cronradar-cli-0.2.2.tgz /tmp/
-RUN npm install --global /tmp/cronradar-cli-0.2.2.tgz --offline --ignore-scripts --no-audit --no-fund && rm /tmp/cronradar-cli-0.2.2.tgz
+COPY cronradar-cli-0.2.3.tgz /tmp/
+RUN npm install --global /tmp/cronradar-cli-0.2.3.tgz --offline --ignore-scripts --no-audit --no-fund && rm /tmp/cronradar-cli-0.2.3.tgz
 COPY report.js /app/report.js
 ```
 

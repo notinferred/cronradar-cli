@@ -3,7 +3,17 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdtempSync, readFileSync, statSync, writeFileSync, rmSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs'
 import { planCrontab, exportPlan, sourceOf, installPlan, syncJobs } from '../src/crontab.mjs'
 import { handle } from '../src/commands.mjs'
 
@@ -54,6 +64,46 @@ test(
       })
       assert.equal(result.status, 17)
       assert.equal(result.stdout, 'b b\nok\n')
+    }
+  },
+)
+
+test(
+  'Homebrew upgrades keep standalone and npm crontab entries on the active installation',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const root = realpathSync(temporary(t))
+    const table = '@daily echo daily\n'
+    mkdirSync(join(root, 'opt'))
+    for (const formula of ['cronradar', 'node', 'node@24']) {
+      const executable = formula === 'cronradar' ? 'cronradar' : 'node'
+      const bin = formula === 'cronradar' ? '' : '/global/cronradar.mjs'
+      const opt = join(root, 'opt', formula)
+      const first = join(root, 'Cellar', formula, '1.0.0')
+      const second = join(root, 'Cellar', formula, '2.0.0_1')
+      for (const location of [first, second]) {
+        mkdirSync(join(location, 'bin'), { recursive: true })
+        writeFileSync(join(location, 'bin', executable), '', { mode: 0o755 })
+      }
+      const oldNode = join(first, 'bin', executable)
+      const newNode = join(second, 'bin', executable)
+      const stable = join(opt, 'bin', executable)
+      const old = planCrontab(table, { node: oldNode, bin })
+      assert.ok(old.rendered.includes(oldNode))
+      symlinkSync(first, opt)
+      const upgraded = planCrontab(old.rendered, { node: oldNode, bin })
+      assert.equal(upgraded.jobs[0].state, 'changed')
+      assert.equal(upgraded.jobs[0].key, old.jobs[0].key)
+      assert.ok(upgraded.rendered.includes(stable))
+      assert.ok(!upgraded.rendered.includes('/Cellar/'))
+      // Keep an explicitly selected keg if the opt link points elsewhere.
+      assert.ok(planCrontab(table, { node: newNode, bin }).rendered.includes(newNode))
+      unlinkSync(opt)
+      symlinkSync(second, opt)
+      rmSync(first, { recursive: true })
+      const repeat = planCrontab(upgraded.rendered, { node: newNode, bin })
+      assert.equal(repeat.changed, false)
+      assert.equal(planCrontab(repeat.rendered, { remove: true }).rendered, table)
     }
   },
 )

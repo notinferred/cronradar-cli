@@ -5,6 +5,10 @@ All notable changes to the CronRadar CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-16
+
+- Cron entries keep reporting after Homebrew upgrades the CLI or Node.js. The CLI verifies the stable Homebrew path before writing a wrapper. Running `cronradar sync --install` again updates older wrappers without renaming jobs.
+
 ## [0.2.2] - 2026-12-16
 
 - `cronradar sdk sidekiq` now prints the RubyGems install command and setup instructions for Rails and plain Ruby.
