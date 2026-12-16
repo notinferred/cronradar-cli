@@ -5,7 +5,15 @@ All notable changes to the CronRadar CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - Unreleased
+## [0.2.0] - 2026-12-16
+
+- Connect to a workspace through the browser, select an application and verify a local reporting key with `init`.
+- Preview, compare, register and wrap user crontab entries. Reverse generated wrappers with `unsync`. Changes require explicit flags.
+- Inspect jobs, alerts and check-ins. Create applications and jobs, update schedules and pause or resume monitors.
+- Open a provider's setup screen, identify the relevant SDK from local project files and report completion outcomes.
+- Add standalone builds for Linux, macOS and Windows, plus the `exec` alias for `run`.
+
+## [0.1.0] - 2026-11-17
 
 First public release, moved from the CronRadar monorepo's `cli/` directory.
 

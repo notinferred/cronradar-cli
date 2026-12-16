@@ -1,39 +1,85 @@
 # CronRadar CLI
 
-Wrap any scheduled command — a crontab line, a systemd timer, a Kubernetes CronJob — so [CronRadar](https://cronradar.com) hears when it starts, finishes, fails, or never runs. The command's output and exit code stay exactly as they were, and the job still runs when CronRadar is unreachable.
-
-The `cronradar` command requires Node.js 20 or later and has no dependencies. Use it for jobs that don't run inside a framework CronRadar already integrates with; framework jobs are better served by the [SDKs](https://docs.cronradar.com/sdks), which discover them automatically.
+Monitor a scheduled command, import a user crontab, and check what ran from the terminal. Your scheduler stays in charge. CronRadar preserves command output and exit codes, even when the monitoring service is unreachable.
 
 ## Install
 
-The package is named `@cronradar/cli`. It has not been published to the npm registry yet, so install it from source:
+Use npm with Node.js 20 or later. Version 0.2 adds browser login, local discovery and workspace commands.
 
 ```sh
-git clone https://github.com/notinferred/cronradar-cli.git
-npm install --global ./cronradar-cli --ignore-scripts --no-audit --no-fund
+npm install --global @cronradar/cli
 cronradar --version
 ```
 
-To build a portable package for another machine or a container image:
+For a machine without Node.js, download the [standalone release](https://github.com/notinferred/cronradar-cli/releases/latest) for your OS and architecture, check its SHA-256 digest against `SHA256SUMS` and put the extracted `cronradar` or `cronradar.exe` on your PATH. Move it to its permanent location before wrapping cron commands.
+
+## Connect a machine
 
 ```sh
-npm pack ./cronradar-cli --ignore-scripts
-npm install --global ./cronradar-cli-0.1.0.tgz --offline --ignore-scripts --no-audit --no-fund
-```
-
-If you cannot install a global command, the same interface works from the checkout: `node cronradar-cli/bin/cronradar.mjs --help`. `npm uninstall --global @cronradar/cli` removes it.
-
-Use `cronradar help run`, `cronradar ping --help`, or `cronradar doctor --help` for command-specific help. `--version` and `-v` report the package version.
-
-## Setup
-
-Create an application at [app.cronradar.com](https://app.cronradar.com) and supply `CRONRADAR_API_KEY` through your scheduler's environment or deployment secret manager. Use an ingestion key beginning with `ck_app_`, not a temporary agent management token. The CLI never accepts a key in command arguments, prints it, or saves it to disk. Use a separate application and key for each environment.
-
-Then check the connection:
-
-```sh
+cronradar init
 cronradar doctor
 ```
+
+Choose a workspace in the browser. Choose write access if you plan to add an application or create a local reporting key. Select an application when prompted. An administrator can approve a separate reporting key for this machine. The CLI verifies that the key belongs to the selected application.
+
+- **Inspect without provisioning.** Run `cronradar login`, then `cronradar whoami` and `cronradar apps`. Choose read-only access for inspection. Use `--no-browser` for a printed link and loopback forwarding instructions. The aliases `signup`, `auth login`, `auth status`, and `auth logout` are also available.
+- **Deployments and CI.** Provide `CRONRADAR_API_KEY` through your deployment secret manager. A job can run, ping or call doctor without a browser login. Give each application and environment its own reporting key. Never put credentials in arguments.
+- **Local credentials.** The CLI uses private files in `~/.config/cronradar`, with mode 0600 in a 0700 directory on Unix. Browser access renews automatically. `cronradar logout` disconnects workspace access. Reporting continues until its separate key expires or is revoked. Use `cronradar forget-key` to remove only the local copy. Revoke a key in the application to disable all copies.
+- **Several applications.** Choose an app by ID with `--app`. If you have one application the CLI selects it automatically. To provision without the local confirmation prompt, an authorized admin can use `cronradar init --app ID --create-key`. A saved key for another application is never replaced automatically.
+
+## Import scheduled commands
+
+```sh
+cronradar list
+cronradar sync --check
+cronradar sync --apply --install
+```
+
+Start with the first two commands. Review the schedules and the proposed remote changes before using the third.
+
+| Command                              | Effect                                                                                                                                                      |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cronradar list` or `cronradar sync` | Preview only. Show line numbers, keys, schedules and reasons for skipped lines locally.                                                                     |
+| `cronradar sync --check`             | Compare with the selected application without making changes.                                                                                               |
+| `cronradar sync --apply`             | Register missing monitors and update changed schedules. Other settings and unrelated jobs stay intact.                                                      |
+| `cronradar sync --install`           | Verify the saved local key, back up the user's crontab privately and wrap eligible commands. A first check-in with a schedule can create a missing monitor. |
+| `cronradar unsync`                   | Preview removal of CLI wrappers. Use `--install` to restore the original commands. Pause retired monitors separately to avoid missed-run alerts.            |
+
+Use `--file PATH` (or `--file -` for stdin) for an exported **user** crontab. Use `--output NEW_FILE` for a private copy you can review, including the full original commands. Existing files are never overwritten. `--install` works only on the current user's crontab with a stable installation. Automatic setup uses the default local key so cron can find it without an interactive shell. For a custom environment use `--output` and the manual examples below. Backups in `~/.config/cronradar/backups` contain the original table and may include private values.
+
+```crontab
+# cronradar: nightly-export
+0 2 * * * /opt/jobs/export
+# cronradar: skip
+@hourly /opt/jobs/maintenance
+```
+
+Choose a stable name in a comment before a line or let the CLI generate one from the program name and a short command fingerprint. Use `--namespace NAME` to separate hosts. Arguments and raw commands stay local. A renamed command may get a new key. Existing managed entries keep theirs. Review obsolete monitors manually.
+
+Cron host and application time zones must agree. When comparing an exported table from another host, pass its IANA zone with `--timezone`. The importer skips unsupported schedules, non-POSIX shells, cron input using `%`, custom `CRON_TZ` sections, and overly long lines. It never imports system crontabs with a user column. Remote writes can be partially applied if the service rejects a job. The CLI stops before installation and reports the affected line. Review with `--check` before retrying.
+
+## Manage jobs and connections
+
+```sh
+cronradar apps create Billing --environment production --timezone UTC
+cronradar jobs --app Billing
+cronradar jobs create invoices --schedule "0 2 * * *" --app Billing
+cronradar jobs update invoices --schedule "0 3 * * *" --app Billing
+cronradar job invoices --app Billing
+cronradar history invoices --app Billing --limit 5
+cronradar alerts invoices --app Billing --json
+cronradar pause invoices --app Billing
+cronradar resume invoices --app Billing
+cronradar integrations
+cronradar connect pagerduty
+cronradar dashboard
+```
+
+Changing a remote schedule updates expectations only. A pause stops monitoring. Your scheduler still executes the job. Use `--until` with a future ISO timestamp to resume automatically. `connect` opens provider setup in the browser. Select and authorize a destination there, then send a test. Use `cronradar connect --help` to list providers. Workspace-managed destinations are shared. In application-managed workspaces add `--app ID`.
+
+Run `cronradar sdk` in a project directory to see relevant install commands and links. It reads package manifests in that directory, does not execute code or change files, and distinguishes automatic discovery from manual job wrappers. You can also select a stack explicitly, for example `cronradar sdk celery`.
+
+Use `cronradar help COMMAND` for command-specific options. The `--json` flag produces a single result for scripting, except when wrapping a command whose stdout belongs to the job.
 
 ## Quickstart: run a job
 
@@ -123,8 +169,8 @@ Install the CLI into the job's image and make it the container's command. The im
 
 ```dockerfile
 FROM node:20-slim
-COPY cronradar-cli-0.1.0.tgz /tmp/
-RUN npm install --global /tmp/cronradar-cli-0.1.0.tgz --offline --ignore-scripts --no-audit --no-fund && rm /tmp/cronradar-cli-0.1.0.tgz
+COPY cronradar-cli-0.2.0.tgz /tmp/
+RUN npm install --global /tmp/cronradar-cli-0.2.0.tgz --offline --ignore-scripts --no-audit --no-fund && rm /tmp/cronradar-cli-0.2.0.tgz
 COPY report.js /app/report.js
 ```
 
@@ -209,7 +255,13 @@ cronradar ping --job daily-backup --state complete --run-id scheduled-run-1 --js
 
 Use `--state fail` instead of `complete` after a failed execution. Reuse one run ID across an execution's start and terminal report, and choose a new ID for the next execution. Without `--schedule`, `ping` expects an existing monitor. Successful acceptance exits 0; a configuration error, rejected report, monitoring warning, or connection failure exits 1; invalid arguments exit 2.
 
-A heartbeat reports success without duration tracking. The CLI does not send outcome values: jobs with outcome expectations need the completion HTTP API or a supporting SDK. Check-in acceptance does not verify alert delivery or protection of every job.
+A heartbeat reports success without duration tracking. For retry metadata, include `--attempt 2`. Report up to five numeric or boolean values with a completion.
+
+```sh
+cronradar ping --job orders --state complete --run-id batch-42 --attempt 2 --outcomes '{"rows":42,"exported":true}'
+```
+
+Values are sent in a JSON request body. Check-in acceptance does not verify alert delivery or protection of every job.
 
 ## Options reference
 
@@ -231,12 +283,13 @@ For compatibility with the service's NCrontab parser, reversed ranges and nonpos
 
 ## Environment variables
 
-| Variable             | Required | Meaning                                                                                                                                                       |
-| -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CRONRADAR_API_KEY`  | yes      | Application ingestion key beginning with `ck_app_`. Without it, `run` still executes the job and prints one diagnostic; `ping` and `doctor` exit 1.           |
-| `CRONRADAR_BASE_URL` | no       | Ingestion origin, default `https://cron.life`. Must be HTTPS without credentials, a path, a query, or a fragment. HTTP is accepted only for loopback testing. |
+| Variable               | Required                          | Meaning                                                                                                                                                       |
+| ---------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRONRADAR_CONFIG_DIR` | no                                | Override the private CLI settings directory. Automatic crontab installation requires the default directory.                                                   |
+| `CRONRADAR_API_KEY`    | For reporting without a saved key | Application key beginning with `ck_app_`. Explicit environment values take precedence. Saved keys are only used with https://cron.life.                       |
+| `CRONRADAR_BASE_URL`   | no                                | Ingestion origin, default `https://cron.life`. Must be HTTPS without credentials, a path, a query, or a fragment. HTTP is accepted only for loopback testing. |
 
-Authentication is sent in a Basic authorization header. Redirects are not followed, responses are bounded to 512 KiB, and raw responses and exception text are never printed.
+Reporting uses Basic authentication. Browser sign-in uses OAuth with PKCE for workspace operations. Redirects are not followed, responses are bounded to 512 KiB, and raw responses and exception text are never printed.
 
 ## Error handling
 
@@ -291,9 +344,11 @@ With `doctor --job`, `code: "job_reporting"` indicates the selected job is healt
 4. Configure the application's alert destination and verify delivery through alert settings. `doctor` is not an alert test.
 5. Keep an existing monitoring service active until reporting and alerts are verified. Then deliberately remove its instrumentation. Preserve the CronRadar job key when changing wrappers.
 
-The CLI does not import another provider's inventory, modify crontab, retry commands, or configure alert destinations. Removing the wrapper restores the original executable and arguments; pause its monitor if the job should no longer be watched.
+Only `sync --install` and `unsync --install` modify a user crontab. The CLI never retries your executable or deletes remote monitors during a sync.
 
 ## Development
+
+Use `node scripts/standalone.mjs` with an official Node.js 26.9+ distribution to build and smoke-test a single executable. Use `npm pack --ignore-scripts` to create an offline npm archive.
 
 ```sh
 npm test

@@ -1,3 +1,5 @@
+import { validIdentifier, validSchedule, validText } from './schedule.mjs'
+import { localStore, Problem } from './local.mjs'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -11,13 +13,25 @@ const MAX_JOB_KEY_LENGTH = 100
 const HELP = `CronRadar CLI ${VERSION}
 
 Usage:
+  cronradar init [--app NAME]       Connect this machine to an application
+  cronradar login | whoami | logout Sign in with your browser or manage access
+  cronradar apps [create NAME]      Find or create an application
+  cronradar list [--file PATH]      Preview this user's cron schedules locally
+  cronradar sync [--apply]          Review or register monitors
+  cronradar unsync [--install]      Preview or remove CLI wrappers
+  cronradar jobs | job KEY          See job health, last check-in and next run
+  cronradar pause KEY | resume KEY  Control monitoring for one job
+  cronradar history KEY | alerts KEY
+  cronradar integrations | connect [PROVIDER] | dashboard
+  cronradar forget-key              Remove the saved key from this machine
+  cronradar sdk [STACK]             Find the install command and setup guide
   cronradar run --job KEY [--schedule CRON] [--grace-period SECONDS] -- executable args
   cronradar ping --job KEY --state heartbeat|start|complete|fail [options]
   cronradar doctor [--job KEY] [--json]
-  cronradar help [run|ping|doctor]
+  cronradar help [COMMAND]
   cronradar --version
 
-Set CRONRADAR_API_KEY in your environment. CRONRADAR_BASE_URL defaults to https://cron.life.
+Use init for a local reporting key or supply CRONRADAR_API_KEY in the job environment.
 The run command preserves the job's output and exit code. Monitoring failures never stop the job.
 Doctor checks authentication and optional job health without changing a monitor.
 Use cronradar COMMAND --help for options and examples. Requires Node.js 20 or later.
@@ -37,7 +51,7 @@ Run a command once, reporting start and completion or failure. Use your existing
 Example:
   cronradar run --job daily-backup --schedule "0 2 * * *" -- node backup.js
 
-Set CRONRADAR_API_KEY in the environment, never in command arguments.
+Use cronradar init or set CRONRADAR_API_KEY in the environment, never in command arguments.
 The command inherits stdin, stdout, stderr, environment, and working directory.
 No shell is started. Invoke a shell explicitly if your job needs shell syntax.
 Monitoring uses a fresh run ID, a 3-second deadline per report, and no retries.
@@ -52,6 +66,8 @@ Report a scheduled job without executing it.
   --schedule CRON          Five-field cron or @daily-style shortcut; self-registers a missing monitor
   --grace-period SECONDS   Late-run allowance, at least 60 seconds
   --run-id ID              Opaque execution ID, at most 128 characters
+  --attempt N              Nonnegative retry number from the scheduler
+  --outcomes JSON          Up to five named numbers or booleans on complete
   --json                   Write one sanitized JSON result to stdout
   -h, --help               Show this help
   -v, --version            Show the CLI version
@@ -61,7 +77,7 @@ Examples:
   cronradar ping --job daily-backup --state start --run-id run-123
   cronradar ping --job daily-backup --state complete --run-id run-123 --json
 
-Set CRONRADAR_API_KEY in the environment. Reuse the run ID only within one execution.
+Use cronradar init or set CRONRADAR_API_KEY in the environment. Reuse the run ID only within one execution.
 Heartbeat reports success without duration tracking. Outcome values are not supported.
 Exit codes: 0 accepted, 1 monitoring/configuration problem, 2 invalid CLI usage.
 Acceptance does not verify alert delivery. A protection warning exits 1.
@@ -76,7 +92,7 @@ No monitor is created or changed, no heartbeat is sent, and no alert is triggere
   -h, --help               Show this help
   -v, --version            Show the CLI version
 
-Set CRONRADAR_API_KEY in the environment. CRONRADAR_BASE_URL defaults to https://cron.life.
+Use cronradar init or set CRONRADAR_API_KEY in the environment. CRONRADAR_BASE_URL defaults to https://cron.life.
 Examples:
   cronradar doctor
   cronradar doctor --job daily-backup --json
@@ -100,16 +116,25 @@ function parse(argv) {
     if (argv.length === 1) return { command: 'help' }
     if (argv.length === 2 && Object.hasOwn(COMMAND_HELP, argv[1]))
       return { command: 'help', topic: argv[1] }
-    throw new UsageError('Choose run, ping, or doctor. Use --help for examples.')
+    throw new UsageError('Use cronradar --help to see the available commands.')
   }
   const command = argv[0]
   const allowed = {
     run: ['--job', '--schedule', '--grace-period'],
-    ping: ['--job', '--state', '--run-id', '--schedule', '--grace-period', '--json'],
+    ping: [
+      '--job',
+      '--state',
+      '--run-id',
+      '--schedule',
+      '--grace-period',
+      '--json',
+      '--attempt',
+      '--outcomes',
+    ],
     doctor: ['--job', '--json'],
   }[command]
   if (!Array.isArray(allowed))
-    throw new UsageError('Choose run, ping, or doctor. Use --help for examples.')
+    throw new UsageError('Use cronradar --help to see the available commands.')
   const options = { command }
   for (let index = 1; index < argv.length; index++) {
     const argument = argv[index]
@@ -174,98 +199,58 @@ function parse(argv) {
       '--run-id requires a nonempty identifier of at most 128 characters, not a credential.',
     )
   }
+  if (
+    options['--attempt'] !== undefined &&
+    (!/^\d+$/.test(options['--attempt']) || Number(options['--attempt']) > 2147483647)
+  )
+    throw new UsageError('--attempt requires a nonnegative whole number up to 2147483647.')
+  if (options['--outcomes'] !== undefined) {
+    try {
+      if (options['--state'] !== 'complete' || Buffer.byteLength(options['--outcomes']) > 4000)
+        throw new Error()
+      const values = JSON.parse(options['--outcomes'])
+      if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error()
+      const entries = Object.entries(values)
+      if (
+        !entries.length ||
+        entries.length > 5 ||
+        entries.some(
+          ([key, value]) =>
+            !validIdentifier(key, 64) ||
+            !/^[a-z][a-z0-9_]{0,63}$/.test(key) ||
+            !(
+              typeof value === 'boolean' ||
+              (Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER)
+            ),
+        )
+      )
+        throw new Error()
+      options.outcomes = values
+    } catch {
+      throw new UsageError(
+        'Use --outcomes on complete with one to five lowercase keys and numeric or boolean values.',
+      )
+    }
+  }
   return options
 }
 
-function validText(value, maximum) {
-  return (
-    typeof value === 'string' &&
-    value.trim().length > 0 &&
-    value.length <= maximum &&
-    !/[\x00-\x1f\x7f]/.test(value)
-  )
-}
-
-function validIdentifier(value, maximum) {
-  return (
-    validText(value, maximum) &&
-    !/(?:ck_app_|cr_agent_|[sp]k_(?:live|test)_|github_pat_)/i.test(value)
-  )
-}
-
-// The server expands these shortcuts (case-insensitive) and rejects @reboot.
-const SCHEDULE_SHORTCUTS = [
-  '@yearly',
-  '@annually',
-  '@monthly',
-  '@weekly',
-  '@daily',
-  '@midnight',
-  '@hourly',
-]
-
-function validSchedule(value) {
-  if (!validText(value, 200)) return false
-  if (SCHEDULE_SHORTCUTS.includes(value.trim().toLowerCase())) return true
-  const fields = value.trim().split(/ +/)
-  const limits = [
-    [0, 59],
-    [0, 23],
-    [1, 31],
-    [1, 12],
-    [0, 6],
-  ]
-  const aliases = {
-    3: [
-      'JANUARY',
-      'FEBRUARY',
-      'MARCH',
-      'APRIL',
-      'MAY',
-      'JUNE',
-      'JULY',
-      'AUGUST',
-      'SEPTEMBER',
-      'OCTOBER',
-      'NOVEMBER',
-      'DECEMBER',
-    ],
-    4: ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'],
-  }
-  // NCrontab also accepts name prefixes and reversed ranges. Validation must not
-  // reinterpret the schedule or reject those server-supported forms.
-  return (
-    fields.length === 5 &&
-    fields.every((field, index) => {
-      const [minimum, maximum] = limits[index]
-      const number = (token) => {
-        if (/^\d+$/.test(token)) return Number(token)
-        const named = token
-          ? aliases[index]?.findIndex((name) => name.startsWith(token.toUpperCase()))
-          : -1
-        return named !== undefined && named >= 0 ? named + minimum : NaN
-      }
-      return field.split(',').every((part) => {
-        const [range, step, ...extra] = part.split('/')
-        if (
-          extra.length ||
-          (step !== undefined &&
-            (!/^[+-]?\d+$/.test(step) || Number(step) < -2147483648 || Number(step) > 2147483647))
-        )
-          return false
-        if (range === '*') return true
-        const ends = range.split('-').map(number)
-        return (
-          ends.length <= 2 &&
-          ends.every((end) => Number.isInteger(end) && end >= minimum && end <= maximum)
-        )
-      })
-    })
-  )
-}
-
 function configuration(env) {
-  const apiKey = env.CRONRADAR_API_KEY?.trim()
+  let apiKey = env.CRONRADAR_API_KEY?.trim()
+  if (
+    env.CRONRADAR_API_KEY === undefined &&
+    (!env.CRONRADAR_BASE_URL || /^https:\/\/cron\.life\/?$/.test(env.CRONRADAR_BASE_URL))
+  ) {
+    try {
+      const saved = localStore(env).monitor.read()
+      if (typeof saved?.key === 'string') apiKey = saved.key
+    } catch {
+      return {
+        code: 'invalid_config',
+        problem: 'Monitoring skipped: check private settings with cronradar init.',
+      }
+    }
+  }
   if (!apiKey)
     return {
       code: 'missing_api_key',
@@ -470,7 +455,23 @@ function diagnoseJob(data, key) {
   }
 }
 
-async function request(config, path, parameters, method, expected, signal) {
+export async function reportingApplication(env, send = fetch) {
+  const config = configuration(env)
+  if (config.problem) throw new Problem(config.problem, config.code)
+  const result = await request(
+    config,
+    '/api/v1/sync/status',
+    new URLSearchParams(),
+    'GET',
+    { command: 'doctor' },
+    undefined,
+    send,
+  )
+  if (!result.ok) throw new Problem(result.problem, result.code)
+  return result.applicationId
+}
+
+async function request(config, path, parameters, method, expected, signal, send = fetch) {
   const controller = new AbortController()
   const abort = () => controller.abort()
   const timeout = setTimeout(abort, TIMEOUT_MS)
@@ -479,13 +480,15 @@ async function request(config, path, parameters, method, expected, signal) {
   try {
     const url = new URL(path, config.base)
     url.search = parameters.toString()
-    const response = await fetch(url, {
+    const response = await send(url, {
       method,
       headers: {
         Authorization: config.authorization,
+        ...(expected.outcomes && { 'Content-Type': 'application/json' }),
         'User-Agent': `CronRadarCLI/${VERSION}`,
         Accept: 'application/json',
       },
+      body: expected.outcomes ? JSON.stringify({ outcomes: expected.outcomes }) : undefined,
       redirect: 'manual',
       signal: controller.signal,
     })
@@ -503,8 +506,10 @@ async function request(config, path, parameters, method, expected, signal) {
     }
     const data = await readJson(response)
     if (!validResponse(data, expected)) throw new ResponseError()
-    if (expected.command === 'doctor' && expected.job)
-      return { status, ...diagnoseJob(data, expected.job) }
+    if (expected.command === 'doctor')
+      return expected.job
+        ? { status, ...diagnoseJob(data, expected.job) }
+        : { ok: true, status, applicationId: data.applicationId }
     if (expected.command !== 'doctor' && data.warning != null && data.warning !== '')
       return {
         ok: false,
@@ -545,6 +550,7 @@ async function report(config, options, state, runId, message, signal) {
   try {
     const parameters = new URLSearchParams()
     if (runId) parameters.set('run_id', runId)
+    if (options['--attempt'] !== undefined) parameters.set('attempt', options['--attempt'])
     if (options['--schedule']) parameters.set('schedule', options['--schedule'])
     if (options['--grace-period']) parameters.set('gracePeriod', options['--grace-period'])
     if (message) parameters.set('message', message)
@@ -553,7 +559,7 @@ async function report(config, options, state, runId, message, signal) {
       `/api/v1/ping/${encodeURIComponent(options['--job'])}${state === 'heartbeat' ? '' : `/${state}`}`,
       parameters,
       'POST',
-      { state, job: options['--job'] },
+      { state, job: options['--job'], outcomes: options.outcomes },
       signal,
     )
   } catch {
@@ -641,6 +647,13 @@ async function run(config, options) {
 }
 
 export async function main(argv, env = process.env) {
+  if (argv[0] === 'exec') argv = ['run', ...argv.slice(1)]
+  if (argv[0] === 'help' && argv[1] === 'exec') argv = ['help', 'run', ...argv.slice(2)]
+  const topic = argv[0] === 'help' ? argv[1] : argv[0]
+  if (topic && !topic.startsWith('-') && !Object.hasOwn(COMMAND_HELP, topic)) {
+    const { handle } = await import('./commands.mjs')
+    return await handle(argv, env, { reportingApplication, version: VERSION })
+  }
   let options
   try {
     options = parse(argv)

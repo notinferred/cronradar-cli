@@ -3,8 +3,10 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import { main } from '../src/cli.mjs'
 
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
 const entrypoint = fileURLToPath(new URL('../bin/cronradar.mjs', import.meta.url))
 const KEY = 'ck_app_test_fixture_not_a_real_key'
 
@@ -85,6 +87,43 @@ function runArguments(source, extra = [], jobOptions = []) {
   ]
 }
 
+test('ping completion supports bounded outcomes and retry metadata without adding values to URLs or output', async (t) => {
+  const api = await endpoint(t)
+  const options = [
+    'ping',
+    '--job',
+    'orders',
+    '--state',
+    'complete',
+    '--attempt',
+    '2',
+    '--json',
+    '--outcomes',
+  ]
+  for (const value of [
+    '{}',
+    '[]',
+    'null',
+    '{"amount":"private"}',
+    '{"invalid-key":4}',
+    '{"a":1,"b":1,"c":1,"d":1,"e":1,"f":1}',
+  ]) {
+    const result = await launch([...options, value], { CRONRADAR_BASE_URL: api.url }).result
+    assert.equal(result.code, 2)
+    assert.doesNotMatch(result.stdout, /private/)
+  }
+  const values = { orders: 42, delivered: true }
+  const result = await launch([...options, JSON.stringify(values)], { CRONRADAR_BASE_URL: api.url })
+    .result
+  assert.equal(result.code, 0)
+  assert.equal(api.requests.length, 1)
+  const [request] = api.requests
+  assert.equal(request.headers['content-type'], 'application/json')
+  assert.equal(new URL(request.url, api.url).searchParams.get('attempt'), '2')
+  assert.deepEqual(JSON.parse(request.body), { outcomes: values })
+  assert.doesNotMatch(result.stdout + request.url, /delivered/)
+})
+
 test('successful run preserves arguments and output, with one correlated lifecycle', async (t) => {
   const api = await endpoint(t)
   const literals = [
@@ -123,7 +162,7 @@ test('successful run preserves arguments and output, with one correlated lifecyc
       request.headers.authorization,
       `Basic ${Buffer.from(`${KEY}:`).toString('base64')}`,
     )
-    assert.equal(request.headers['user-agent'], 'CronRadarCLI/0.1.0')
+    assert.equal(request.headers['user-agent'], 'CronRadarCLI/' + version)
     assert.equal(request.body, '')
     assert.equal(request.url.includes(KEY), false)
     assert.equal(request.url.includes('job-stderr'), false)
@@ -347,7 +386,7 @@ test('help and version work globally and per command without credentials or requ
     const result = await launch(args, { CRONRADAR_API_KEY: null, CRONRADAR_BASE_URL: api.url })
       .result
     assert.equal(result.code, 0)
-    assert.equal(result.stdout, '0.1.0\n')
+    assert.equal(result.stdout, version + '\n')
   }
   assert.equal(api.requests.length, 0)
 })
